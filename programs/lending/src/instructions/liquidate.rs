@@ -217,35 +217,64 @@ pub fn process_liquidate(ctx: Context<Liquidate>) -> Result<()> {
             &[ctx.bumps.collateral_bank_token_account],
         ],
     ];
-    let cpi_ctx_to_liquidator = CpiContext::new(cpi_program.clone(), transfer_to_liquidator).with_signer(signer_seeds);
+    let cpi_ctx_to_liquidator = CpiContext::new(cpi_program.clone(), transfer_to_liquidator)
+        .with_signer(signer_seeds);
     let collateral_decimals = ctx.accounts.collateral_mint.decimals;
     token_interface::transfer_checked(cpi_ctx_to_liquidator, collateral_to_liquidator, collateral_decimals)?;
 
-    // ユーザーの借入額を更新
+    // 借入シェアを計算
+    let borrowed_shares_to_remove = if borrowed_bank.total_borrowed > 0 {
+        (liquidation_amount as u128)
+            .checked_mul(borrowed_bank.total_borrowed_shares as u128)
+            .ok_or(ErrorCode::MathOverflow)?
+            .checked_div(borrowed_bank.total_borrowed as u128)
+            .ok_or(ErrorCode::MathOverflow)? as u64
+    } else {
+        0
+    };
+
+    // 担保シェアを計算
+    let collateral_shares_to_remove = if collateral_bank.total_deposits > 0 {
+        (collateral_to_liquidator as u128)
+            .checked_mul(collateral_bank.total_deposit_shares as u128)
+            .ok_or(ErrorCode::MathOverflow)?
+            .checked_div(collateral_bank.total_deposits as u128)
+            .ok_or(ErrorCode::MathOverflow)? as u64
+    } else {
+        0
+    };
+
+    // ユーザーの借入額とシェアを更新
     match ctx.accounts.borrowed_mint.to_account_info().key() {
         key if key == user.usdc_address => {
             user.borrowed_usdc = user.borrowed_usdc.saturating_sub(liquidation_amount);
+            user.borrowed_usdc_shares = user.borrowed_usdc_shares.saturating_sub(borrowed_shares_to_remove);
         },
         _ => {
             user.borrowed_sol = user.borrowed_sol.saturating_sub(liquidation_amount);
+            user.borrowed_sol_shares = user.borrowed_sol_shares.saturating_sub(borrowed_shares_to_remove);
         }
     }
 
-    // ユーザーの担保額を更新
+    // ユーザーの担保額とシェアを更新
     match ctx.accounts.collateral_mint.to_account_info().key() {
         key if key == user.usdc_address => {
             user.deposited_usdc = user.deposited_usdc.saturating_sub(collateral_to_liquidator);
+            user.deposited_usdc_shares = user.deposited_usdc_shares.saturating_sub(collateral_shares_to_remove);
         },
         _ => {
             user.deposited_sol = user.deposited_sol.saturating_sub(collateral_to_liquidator);
+            user.deposited_sol_shares = user.deposited_sol_shares.saturating_sub(collateral_shares_to_remove);
         }
     }
 
-    // Bankの総借入額を更新
+    // Bankの総借入額とシェアを更新
     borrowed_bank.total_borrowed = borrowed_bank.total_borrowed.saturating_sub(liquidation_amount);
+    borrowed_bank.total_borrowed_shares = borrowed_bank.total_borrowed_shares.saturating_sub(borrowed_shares_to_remove);
 
-    // Bankの総預金額を更新
+    // Bankの総預金額とシェアを更新
     collateral_bank.total_deposits = collateral_bank.total_deposits.saturating_sub(collateral_to_liquidator);
+    collateral_bank.total_deposit_shares = collateral_bank.total_deposit_shares.saturating_sub(collateral_shares_to_remove);
 
     Ok(())
 }

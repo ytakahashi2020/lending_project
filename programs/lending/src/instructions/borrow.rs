@@ -70,7 +70,10 @@ pub fn process_borrow(ctx: Context<Borrow>, amount: u64) -> Result<()> {
             // 負の価格をチェック
             require!(sol_price.price > 0, ErrorCode::InvalidPrice);
 
-            let accrued_interest = calculate_accrued_interest(user.deposited_sol, bank.interest_rate, user.last_updated)?;
+            let accrued_interest = calculate_accrued_interest(
+                user.deposited_sol, 
+                bank.interest_rate, 
+                user.last_updated)?;
             let collateral_amount = user.deposited_sol
                 .checked_add(accrued_interest)
                 .ok_or(ErrorCode::MathOverflow)?;

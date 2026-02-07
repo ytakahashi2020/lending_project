@@ -54,6 +54,9 @@ describe("lending", () => {
   // テスト用の定数
   const LIQUIDATION_THRESHOLD = 80; // 80%
   const MAX_LTV = 70; // 70%
+  const LIQUIDATION_BONUS = 5; // 5%ボーナス
+  const LIQUIDATION_CLOSE_FACTOR = 50; // 50%清算
+  const INTEREST_RATE = 500; // 年利5% (basis points)
   const DEPOSIT_AMOUNT = 1_000_000_000; // 1 SOL (9 decimals)
   const USDC_DEPOSIT_AMOUNT = 100_000_000; // 100 USDC (6 decimals)
 
@@ -162,7 +165,13 @@ describe("lending", () => {
   describe("init_bank", () => {
     it("SOL Bankを初期化できる", async () => {
       const tx = await program.methods
-        .initBank(new anchor.BN(LIQUIDATION_THRESHOLD), new anchor.BN(MAX_LTV))
+        .initBank(
+          new anchor.BN(LIQUIDATION_THRESHOLD),
+          new anchor.BN(MAX_LTV),
+          new anchor.BN(LIQUIDATION_BONUS),
+          new anchor.BN(LIQUIDATION_CLOSE_FACTOR),
+          new anchor.BN(INTEREST_RATE)
+        )
         .accounts({
           signer: admin.publicKey,
           mint: solMint,
@@ -188,13 +197,22 @@ describe("lending", () => {
         LIQUIDATION_THRESHOLD
       );
       assert.equal(bankAccount.maxLtv.toNumber(), MAX_LTV);
+      assert.equal(bankAccount.liquidationBonus.toNumber(), LIQUIDATION_BONUS);
+      assert.equal(bankAccount.liquidationCloseFactor.toNumber(), LIQUIDATION_CLOSE_FACTOR);
+      assert.equal(bankAccount.interestRate.toNumber(), INTEREST_RATE);
       assert.equal(bankAccount.totalDeposits.toNumber(), 0);
       assert.equal(bankAccount.totalDepositShares.toNumber(), 0);
     });
 
     it("USDC Bankを初期化できる", async () => {
       const tx = await program.methods
-        .initBank(new anchor.BN(LIQUIDATION_THRESHOLD), new anchor.BN(MAX_LTV))
+        .initBank(
+          new anchor.BN(LIQUIDATION_THRESHOLD),
+          new anchor.BN(MAX_LTV),
+          new anchor.BN(LIQUIDATION_BONUS),
+          new anchor.BN(LIQUIDATION_CLOSE_FACTOR),
+          new anchor.BN(INTEREST_RATE)
+        )
         .accounts({
           signer: admin.publicKey,
           mint: usdcMint,
@@ -210,15 +228,17 @@ describe("lending", () => {
 
       const bankAccount = await program.account.bank.fetch(usdcBankPda);
       assert.equal(bankAccount.mintAddress.toBase58(), usdcMint.toBase58());
+      assert.equal(bankAccount.liquidationBonus.toNumber(), LIQUIDATION_BONUS);
     });
   });
 
   describe("init_user", () => {
     it("ユーザーアカウントを初期化できる", async () => {
       const tx = await program.methods
-        .initUser(usdcMint)
+        .initUser()
         .accounts({
           signer: user.publicKey,
+          usdcMint: usdcMint,
           userAccount: userAccountPda,
           systemProgram: SystemProgram.programId,
         })
@@ -414,12 +434,16 @@ describe("lending", () => {
       console.log("Authority:", solBank.authority.toBase58());
       console.log("Total Deposits:", solBank.totalDeposits.toString());
       console.log("Total Deposit Shares:", solBank.totalDepositShares.toString());
-      console.log("Liquidation Threshold:", solBank.liquidationThreshold.toString());
-      console.log("Max LTV:", solBank.maxLtv.toString());
+      console.log("Liquidation Threshold:", solBank.liquidationThreshold.toString(), "%");
+      console.log("Max LTV:", solBank.maxLtv.toString(), "%");
+      console.log("Liquidation Bonus:", solBank.liquidationBonus.toString(), "%");
+      console.log("Liquidation Close Factor:", solBank.liquidationCloseFactor.toString(), "%");
+      console.log("Interest Rate:", solBank.interestRate.toString(), "basis points");
 
       console.log("\n=== USDC Bank ===");
       console.log("Authority:", usdcBank.authority.toBase58());
       console.log("Total Deposits:", usdcBank.totalDeposits.toString());
+      console.log("Liquidation Bonus:", usdcBank.liquidationBonus.toString(), "%");
     });
 
     it("Userアカウントの状態を確認できる", async () => {

@@ -12,7 +12,9 @@
       "Bash(cat:*)",
       "Bash(anchor test:*)",
       "Bash(yarn remove:*)",
-      "Bash(yarn add:*)"
+      "Bash(yarn add:*)",
+      "Bash(xcode-select:*)",
+      "Bash(sudo xcodebuild:*)"
     ],
     "deny": [],
     "ask": []

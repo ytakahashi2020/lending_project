@@ -32,9 +32,11 @@ pub struct InitBank<'info> {
 pub struct InitUser<'info> {
     #[account(mut)]
     pub signer: Signer<'info>,
+    /// USDCのMintアカウント（検証済みのアドレスを取得するため）
+    pub usdc_mint: InterfaceAccount<'info, Mint>,
     #[account(
         init,
-        payer = signer, 
+        payer = signer,
         space = 8 + User::INIT_SPACE,
         seeds = [signer.key().as_ref()],
         bump,
@@ -43,21 +45,48 @@ pub struct InitUser<'info> {
     pub system_program: Program <'info, System>,
 }
 
-pub fn process_init_bank(ctx: Context<InitBank>, liquidation_threshold: u64, max_ltv: u64) -> Result<()> {
+pub fn process_init_bank(
+    ctx: Context<InitBank>,
+    liquidation_threshold: u64,
+    max_ltv: u64,
+    liquidation_bonus: u64,
+    liquidation_close_factor: u64,
+    interest_rate: u64,
+) -> Result<()> {
     let bank = &mut ctx.accounts.bank;
+
+    // 基本設定
     bank.mint_address = ctx.accounts.mint.key();
     bank.authority = ctx.accounts.signer.key();
-    bank.liquidation_threshold = liquidation_threshold;
-    bank.max_ltv = max_ltv;
+
+    // 清算パラメータ
+    bank.liquidation_threshold = liquidation_threshold;  // 例: 80 = 80%
+    bank.max_ltv = max_ltv;                              // 例: 70 = 70%
+    bank.liquidation_bonus = liquidation_bonus;          // 例: 5 = 5%ボーナス
+    bank.liquidation_close_factor = liquidation_close_factor; // 例: 50 = 50%清算
+
+    // 利率設定
+    bank.interest_rate = interest_rate;                  // 例: 500 = 年利5%
+
+    // 初期値（預金・借入は0から開始）
+    bank.total_deposits = 0;
+    bank.total_deposit_shares = 0;
+    bank.total_borrowed = 0;
+    bank.total_borrowed_shares = 0;
+
+    // タイムスタンプ
+    bank.last_updated = Clock::get()?.unix_timestamp;
+
     Ok(())
 }
 
-pub fn process_init_user(ctx: Context<InitUser>, usdc_address: Pubkey) -> Result<()> {
+pub fn process_init_user(ctx: Context<InitUser>) -> Result<()> {
     let user = &mut ctx.accounts.user_account;
     user.owner = ctx.accounts.signer.key();
-    user.usdc_address = usdc_address;
-    
-    let now = Clock::get()?.unix_timestamp; 
+    // Mintアカウントから検証済みのUSDCアドレスを取得
+    user.usdc_address = ctx.accounts.usdc_mint.key();
+
+    let now = Clock::get()?.unix_timestamp;
     user.last_updated = now;
 
     Ok(())

@@ -15,12 +15,26 @@ pub mod lending_protocol {
 
     use super::*;
 
-    pub fn init_bank(ctx: Context<InitBank>, liquidation_threshold: u64, max_ltv: u64) -> Result<()> {
-        process_init_bank(ctx, liquidation_threshold, max_ltv)
+    pub fn init_bank(
+        ctx: Context<InitBank>,
+        liquidation_threshold: u64,
+        max_ltv: u64,
+        liquidation_bonus: u64,
+        liquidation_close_factor: u64,
+        interest_rate: u64,
+    ) -> Result<()> {
+        process_init_bank(
+            ctx,
+            liquidation_threshold,
+            max_ltv,
+            liquidation_bonus,
+            liquidation_close_factor,
+            interest_rate,
+        )
     }
 
-    pub fn init_user(ctx: Context<InitUser>, usdc_address: Pubkey) -> Result<()> {
-        process_init_user(ctx, usdc_address)
+    pub fn init_user(ctx: Context<InitUser>) -> Result<()> {
+        process_init_user(ctx)
     }
 
     pub fn deposit (ctx: Context<Deposit>, amount: u64) -> Result<()> {

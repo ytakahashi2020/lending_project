@@ -39,16 +39,17 @@ pub struct Deposit<'info> {
     pub system_program: Program<'info, System>,
 }
 
-// 1. CPI transfer from user's token account to bank's token account
-// 2. Calculate new shares to be added to the bank
-// 3. Update user's deposited amount and total collateral value
-// 4. Update bank's total deposits and total deposit shares
-// 5. Update users health factor ?? 
+// 1. ユーザーのトークンアカウントからBankのトークンアカウントへCPI転送
+// 2. Bankに追加する新しいシェアを計算
+// 3. ユーザーの預金額と預金シェアを更新
+// 4. Bankの総預金額と総預金シェアを更新
+// 5. ユーザーのヘルスファクターを更新（未実装）
 
 pub fn process_deposit(ctx: Context<Deposit>, amount: u64) -> Result<()> {
-    // Check for zero amount
+    // ゼロ額のチェック
     require!(amount > 0, ErrorCode::InvalidAmount);
 
+    // CPI転送の設定
     let transfer_cpi_accounts = TransferChecked {
         from: ctx.accounts.user_token_account.to_account_info(),
         mint: ctx.accounts.mint.to_account_info(),
@@ -60,32 +61,30 @@ pub fn process_deposit(ctx: Context<Deposit>, amount: u64) -> Result<()> {
     let cpi_ctx = CpiContext::new(cpi_program, transfer_cpi_accounts);
     let decimals = ctx.accounts.mint.decimals;
 
+    // トークン転送を実行
     token_interface::transfer_checked(cpi_ctx, amount, decimals)?;
 
-    // calculate new shares to be added to the bank
+    // Bankに追加する新しいシェアを計算
     let bank = &mut ctx.accounts.bank;
-
-    // Note: The checked_ prefix in Rust is used to perform operations safely by checking for potential
-    // arithmetic overflow or other errors that could occur during the computation. If such an error occurs,
-    // these methods return None instead of causing a panic.
 
     let users_shares: u64;
 
     if bank.total_deposits == 0 {
-        // First deposit: 1:1 ratio for shares
+        // 初回預金: シェアは1:1の比率
         users_shares = amount;
     } else {
-        // Calculate shares: (amount * total_shares) / total_deposits
-        // Multiply first to avoid precision loss from integer division
+        // シェアを計算: (amount * total_shares) / total_deposits
+        // 整数除算による精度損失を避けるため、先に乗算を行う
         users_shares = amount
             .checked_mul(bank.total_deposit_shares)
             .ok_or(ErrorCode::MathOverflow)?
             .checked_div(bank.total_deposits)
             .ok_or(ErrorCode::MathOverflow)?;
     }
-    
+
     let user = &mut ctx.accounts.user_account;
-    
+
+    // MintアドレスでアセットタイプをマッチしてUserの残高を更新
     match ctx.accounts.mint.to_account_info().key() {
         key if key == user.usdc_address => {
             user.deposited_usdc += amount;
@@ -93,15 +92,18 @@ pub fn process_deposit(ctx: Context<Deposit>, amount: u64) -> Result<()> {
         },
         _ => {
             user.deposited_sol += amount;
-            user.deposited_sol_shares += users_shares; 
+            user.deposited_sol_shares += users_shares;
         }
     }
 
-    // The above match statement can easily have new branches added when additional assets are added to the protocol
+    // 上記のmatch文は、プロトコルに新しいアセットが追加された際に
+    // 簡単に新しいブランチを追加できます
 
+    // Bankの総預金額と総シェアを更新
     bank.total_deposits += amount;
     bank.total_deposit_shares += users_shares;
 
+    // 最終更新タイムスタンプを更新
     user.last_updated = Clock::get()?.unix_timestamp;
 
     Ok(())
